@@ -13,32 +13,34 @@ export const indexRepo = inngest.createFunction(
 
     console.log("[Inngest] Starting repo indexing:", { repoKey, owner, repoName, githubTokenProvided: Boolean(githubToken) });
 
-    const files = await step.run("fetch-github-files", async () => {
+    // COMBINE EVERYTHING: Keeps files & 777 chunks in memory, returning only metadata
+    const processingSummary = await step.run("process-and-index-repo", async () => {
+      // 1. Fetch
       const fetchedFiles = await fetchRepoFiles(githubToken, owner, repoName);
       console.log("[Inngest] GitHub fetch complete:", { repoKey, fileCount: fetchedFiles.length });
-      return fetchedFiles;
-    });
-
-    const documents = await step.run("chunk-files", async () => {
-      const chunkedDocs = await chunkFiles(files, repoKey);
+      
+      // 2. Chunk
+      const chunkedDocs = await chunkFiles(fetchedFiles, repoKey);
       console.log("[Inngest] Chunking complete:", { repoKey, chunkCount: chunkedDocs.length });
-      return chunkedDocs;
-    });
-
-    const saveResult = await step.run("save-to-pinecone", async () => {
-      const result = await saveChunks(repoKey, documents);
+      
+      // 3. Save directly to Vector DB
+      const result = await saveChunks(repoKey, chunkedDocs);
       console.log("[Inngest] Pinecone save complete:", { repoKey, saved: result.saved, chunkCount: result.chunkCount });
-      return result;
+
+      // Return a lightweight summary object over the network wire
+      return {
+        fileCount: fetchedFiles.length,
+        chunkCount: chunkedDocs.length,
+        saved: result.saved
+      };
     });
 
     const finalResult = {
       repo: repoKey,
-      fileCount: files.length,
-      chunkCount: documents.length,
-      saved: saveResult.saved,
+      ...processingSummary
     };
 
-    console.log("[Inngest] Repo indexing finished:", finalResult);
+    console.log("[Inngest] Repo indexing finished successfully:", finalResult);
     return finalResult;
   },
 );
