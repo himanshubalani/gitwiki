@@ -64,7 +64,7 @@ export function ChainOfThoughtHeader({
       type="button"
       onClick={() => setOpen((prev) => !prev)}
       className={cn(
-        "flex items-center gap-2 py-1.5 text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors",
+        "flex items-center gap-2 py-1.5 text-[13px] font-medium text-(--text-secondary) hover:text-(--text-primary) transition-colors",
         className
       )}
     >
