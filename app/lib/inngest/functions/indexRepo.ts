@@ -1,4 +1,4 @@
-import { inngest } from "../client"
+import { inngest } from "../client";
 import { fetchRepoFiles } from "@/lib/services/github";
 import { chunkFiles } from "@/lib/services/chunker";
 import { saveChunks } from "@/lib/services/vectorStore";
@@ -6,10 +6,11 @@ import { saveChunks } from "@/lib/services/vectorStore";
 export const indexRepo = inngest.createFunction(
   { id: "index-repo", triggers: [{ event: "repo/index.requested" }] },
   async ({ event, step }) => {
-    const { githubToken, owner, repo } = event.data as {
+    const { githubToken, owner, repo, ref } = event.data as {
       githubToken?: string;
       owner: string;
       repo: string;
+      ref?: string;
     };
 
     const repoName = repo.replace(/\.git$/, "");
@@ -17,20 +18,23 @@ export const indexRepo = inngest.createFunction(
 
     console.log("[Inngest] Starting repo indexing:", {
       repoKey,
+      ref: ref ?? "default_branch",
       githubTokenProvided: Boolean(githubToken),
     });
 
-    const files = await step.run("fetch-github-files", async () => {
-      const fetchedFiles = await fetchRepoFiles(githubToken, owner, repoName);
+    const fetched = await step.run("fetch-github-files", async () => {
+      const result = await fetchRepoFiles(githubToken, owner, repoName, ref);
       console.log("[Inngest] GitHub fetch complete:", {
         repoKey,
-        fileCount: fetchedFiles.length,
+        commitSha: result.commitSha,
+        ref: result.ref,
+        fileCount: result.files.length,
       });
-      return fetchedFiles;
+      return result;
     });
 
     const documents = await step.run("chunk-files", async () => {
-      const chunkedDocs = await chunkFiles(files, repoKey);
+      const chunkedDocs = await chunkFiles(fetched.files, repoKey);
       console.log("[Inngest] Chunking complete:", {
         repoKey,
         chunkCount: chunkedDocs.length,
@@ -50,7 +54,9 @@ export const indexRepo = inngest.createFunction(
 
     return {
       repo: repoKey,
-      fileCount: files.length,
+      ref: fetched.ref,
+      commitSha: fetched.commitSha,
+      fileCount: fetched.files.length,
       chunkCount: documents.length,
       saved: saveResult.saved,
     };

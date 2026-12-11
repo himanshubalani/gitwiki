@@ -6,6 +6,10 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const repoInput = body?.repo;
+    const ref =
+      typeof body?.ref === "string" && body.ref.trim()
+        ? body.ref.trim()
+        : undefined;
 
     if (!repoInput || typeof repoInput !== "string") {
       return NextResponse.json(
@@ -17,20 +21,21 @@ export async function POST(req: Request) {
     const githubToken = body?.githubToken || process.env.GITHUB_TOKEN;
     const { owner, repo, repoKey } = parseRepo(repoInput);
 
-    // Log safely without printing the raw token
     console.log("[API] Repo indexing request received:", {
       repoKey,
+      ref: ref ?? "default_branch",
       githubTokenProvided: Boolean(githubToken),
     });
 
     const { ids } = await inngest.send({
       name: "repo/index.requested",
-      data: { githubToken, owner, repo, repoKey },
+      data: { githubToken, owner, repo, repoKey, ref },
     });
 
     return NextResponse.json({
       status: "queued",
       repo: repoKey,
+      ref: ref ?? "default_branch",
       eventId: ids?.[0] ?? null,
     });
   } catch (err: any) {

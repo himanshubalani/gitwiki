@@ -33,6 +33,9 @@ const SKIP_FILES = new Set([
   "go.sum",
 ]);
 
+const MAX_FILES = 200;
+const BLOB_CONCURRENCY = 15;
+
 export interface RepoFile {
   path: string;
   content: string;
@@ -42,6 +45,33 @@ export interface ParsedRepo {
   owner: string;
   repo: string;
   repoKey: string;
+}
+
+export interface BranchSummary {
+  name: string;
+  sha: string;
+}
+
+export interface CommitSummary {
+  sha: string;
+  shortSha: string;
+  message: string;
+  author: string;
+  date: string;
+}
+
+export interface RepoMeta {
+  repoKey: string;
+  defaultBranch: string;
+  branches: BranchSummary[];
+  commits: CommitSummary[];
+}
+
+export interface FetchRepoResult {
+  files: RepoFile[];
+  commitSha: string;
+  ref: string;
+  defaultBranch: string;
 }
 
 function shouldSkipFile(path: string, size?: number): boolean {
@@ -72,56 +102,152 @@ export function parseRepo(input: string): ParsedRepo {
   const [owner, repo] = clean.split("/");
 
   if (!owner || !repo) {
-    throw new Error(`Invalid GitHub repository format: "${input}". Expected owner/repo or GitHub URL.`);
+    throw new Error(
+      `Invalid GitHub repository format: "${input}". Expected owner/repo or GitHub URL.`
+    );
   }
 
   return { owner, repo, repoKey: `${owner}/${repo}` };
 }
 
+function createOctokit(token?: string) {
+  return new Octokit({ auth: token || process.env.GITHUB_TOKEN });
+}
+
+async function getRepoInfoOrThrow(
+  octokit: Octokit,
+  owner: string,
+  repo: string
+) {
+  return octokit.rest.repos.get({ owner, repo }).catch((err) => {
+    if (err.status === 404) {
+      throw new Error(
+        `GitHub could not find ${owner}/${repo}. If it is private, provide a token with repo access.`
+      );
+    }
+    throw err;
+  });
+}
+
+export async function fetchRepoMeta(
+  token: string | undefined,
+  owner: string,
+  repo: string,
+  branch?: string
+): Promise<RepoMeta> {
+  const octokit = createOctokit(token);
+  const { data: repoInfo } = await getRepoInfoOrThrow(octokit, owner, repo);
+
+  const defaultBranch = repoInfo.default_branch;
+  const targetBranch = branch?.trim() || defaultBranch;
+
+  const [branchesRes, commitsRes] = await Promise.all([
+    octokit.rest.repos.listBranches({
+      owner,
+      repo,
+      per_page: 30,
+    }),
+    octokit.rest.repos.listCommits({
+      owner,
+      repo,
+      sha: targetBranch,
+      per_page: 15,
+    }),
+  ]);
+
+  const branches: BranchSummary[] = branchesRes.data.map((b) => ({
+    name: b.name,
+    sha: b.commit.sha,
+  }));
+
+  const commits: CommitSummary[] = commitsRes.data.map((c) => ({
+    sha: c.sha,
+    shortSha: c.sha.slice(0, 7),
+    message: (c.commit.message || "").split("\n")[0].slice(0, 80),
+    author: c.commit.author?.name || c.author?.login || "Unknown",
+    date: c.commit.author?.date || "",
+  }));
+
+  return {
+    repoKey: `${owner}/${repo}`,
+    defaultBranch,
+    branches,
+    commits,
+  };
+}
+
 export async function fetchRepoFiles(
   token: string | undefined,
   owner: string,
-  repo: string
-): Promise<RepoFile[]> {
-  const octokit = new Octokit({ auth: token });
+  repo: string,
+  ref?: string
+): Promise<FetchRepoResult> {
+  const octokit = createOctokit(token);
+  const { data: repoInfo } = await getRepoInfoOrThrow(octokit, owner, repo);
 
-  const { data: repoInfo } = await octokit.rest.repos
-    .get({ owner, repo })
+  const defaultBranch = repoInfo.default_branch;
+  const targetRef = ref?.trim() || defaultBranch;
+
+  // Resolve exact immutable commit SHA for the requested branch/ref/commit
+  const { data: commitData } = await octokit.rest.repos
+    .getCommit({
+      owner,
+      repo,
+      ref: targetRef,
+    })
     .catch((err) => {
-      if (err.status === 404) {
+      if (err.status === 404 || err.status === 422) {
         throw new Error(
-          `GitHub could not find ${owner}/${repo}. Fine-grained tokens (github_pat_) must include this repo.`
+          `Could not resolve branch or commit "${targetRef}" in ${owner}/${repo}.`
         );
       }
       throw err;
     });
 
+  const commitSha = commitData.sha;
+
   const { data: tree } = await octokit.rest.git.getTree({
     owner,
     repo,
-    tree_sha: repoInfo.default_branch,
+    tree_sha: commitSha,
     recursive: "true",
   });
 
+  const eligibleItems = tree.tree
+    .filter(
+      (item): item is typeof item & { path: string; sha: string } =>
+        item.type === "blob" &&
+        Boolean(item.path) &&
+        Boolean(item.sha) &&
+        !shouldSkipFile(item.path!, item.size)
+    )
+    .slice(0, MAX_FILES);
+
   const files: RepoFile[] = [];
 
-  for (const item of tree.tree) {
-    if (item.type !== "blob" || !item.path || !item.sha) continue;
-    if (shouldSkipFile(item.path, item.size)) continue;
+  for (let i = 0; i < eligibleItems.length; i += BLOB_CONCURRENCY) {
+    const batch = eligibleItems.slice(i, i + BLOB_CONCURRENCY);
+    const batchResults = await Promise.all(
+      batch.map(async (item) => {
+        const { data: blob } = await octokit.rest.git.getBlob({
+          owner,
+          repo,
+          file_sha: item.sha,
+        });
 
-    const { data: blob } = await octokit.rest.git.getBlob({
-      owner,
-      repo,
-      file_sha: item.sha,
-    });
-
-    files.push({
-      path: item.path,
-      content: Buffer.from(blob.content, "base64").toString("utf8"),
-    });
-
-    if (files.length >= 200) break;
+        return {
+          path: item.path,
+          content: Buffer.from(blob.content, "base64").toString("utf8"),
+        };
+      })
+    );
+    files.push(...batchResults);
   }
 
-  return files;
+  return {
+    files,
+    commitSha,
+    ref: targetRef,
+    defaultBranch,
+  };
 }
