@@ -34,9 +34,13 @@ export const indexRepo = inngest.createFunction(
     });
 
     const documents = await step.run("chunk-files", async () => {
-      const chunkedDocs = await chunkFiles(fetched.files, repoKey);
+      const chunkedDocs = await chunkFiles(fetched.files, repoKey, {
+        commitSha: fetched.commitSha,
+        ref: fetched.ref,
+      });
       console.log("[Inngest] Chunking complete:", {
         repoKey,
+        commitSha: fetched.commitSha,
         chunkCount: chunkedDocs.length,
       });
       return chunkedDocs;

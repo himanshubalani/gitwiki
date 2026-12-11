@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { OpenAIEmbeddings } from "@langchain/openai";
 import { Pinecone } from "@pinecone-database/pinecone";
 import type { Document } from "@langchain/core/documents";
+import type { ChunkMetadata } from "./chunker";
 
 const embeddings = new OpenAIEmbeddings({ model: "text-embedding-3-small" });
 
@@ -14,10 +15,7 @@ const DEFAULT_TOP_K = 5;
 
 export interface SearchDocument {
   pageContent: string;
-  metadata: {
-    path?: string;
-    repo?: string;
-  };
+  metadata: Partial<ChunkMetadata>;
   score?: number;
 }
 
@@ -30,7 +28,7 @@ function getIndex(namespace: string) {
   return pc.index({ name: indexName }).namespace(namespace);
 }
 
-function normalizeDocuments(documents: Document[]) {
+function normalizeDocuments(documents: Document<Partial<ChunkMetadata>>[]) {
   return documents
     .map((doc) => ({
       pageContent: typeof doc.pageContent === "string" ? doc.pageContent : "",
@@ -41,15 +39,36 @@ function normalizeDocuments(documents: Document[]) {
 
 function buildRecordId(
   repo: string,
-  metadata: Record<string, unknown>,
+  metadata: Partial<ChunkMetadata>,
   content: string
 ): string {
   return createHash("sha256")
-    .update(`${repo}:${metadata.path ?? ""}:${content}`)
+    .update(
+      `${repo}:${metadata.commitSha ?? ""}:${metadata.path ?? ""}:${metadata.startLine ?? 0}:${metadata.endLine ?? 0}:${content}`
+    )
     .digest("hex");
 }
 
-export async function saveChunks(repo: string, documents: Document[]) {
+async function clearNamespaceSafely(
+  index: ReturnType<typeof getIndex>,
+  namespace: string
+) {
+  try {
+    await index.deleteAll();
+    console.log("[VectorStore] Cleared stale vectors in namespace:", namespace);
+  } catch (err: any) {
+    // Pinecone throws 404 when deleting a namespace that doesn't exist yet
+    if (err?.status === 404 || err?.message?.includes("404")) {
+      return;
+    }
+    throw err;
+  }
+}
+
+export async function saveChunks(
+  repo: string,
+  documents: Document<Partial<ChunkMetadata>>[]
+) {
   const chunks = normalizeDocuments(documents);
 
   if (!chunks.length) {
@@ -58,6 +77,10 @@ export async function saveChunks(repo: string, documents: Document[]) {
 
   const namespace = repoToNamespace(repo);
   const index = getIndex(namespace);
+
+  // Remove old chunks from prior commits/files before upserting
+  await clearNamespaceSafely(index, namespace);
+
   const texts = chunks.map((doc) => doc.pageContent);
   const vectors = await embeddings.embedDocuments(texts);
 
@@ -68,6 +91,10 @@ export async function saveChunks(repo: string, documents: Document[]) {
       text: doc.pageContent,
       path: String(doc.metadata.path ?? ""),
       repo: String(doc.metadata.repo ?? repo),
+      commitSha: String(doc.metadata.commitSha ?? ""),
+      ref: String(doc.metadata.ref ?? ""),
+      startLine: Number(doc.metadata.startLine ?? 1),
+      endLine: Number(doc.metadata.endLine ?? 1),
     },
   }));
 
@@ -91,6 +118,13 @@ function toSearchDocument(match: {
     metadata: {
       path: typeof metadata.path === "string" ? metadata.path : undefined,
       repo: typeof metadata.repo === "string" ? metadata.repo : undefined,
+      commitSha:
+        typeof metadata.commitSha === "string" ? metadata.commitSha : undefined,
+      ref: typeof metadata.ref === "string" ? metadata.ref : undefined,
+      startLine:
+        typeof metadata.startLine === "number" ? metadata.startLine : undefined,
+      endLine:
+        typeof metadata.endLine === "number" ? metadata.endLine : undefined,
     },
     score: match.score,
   };
