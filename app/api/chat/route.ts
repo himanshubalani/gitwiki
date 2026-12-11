@@ -22,11 +22,9 @@ export async function POST(req: Request) {
       question,
       status: "completed",
       answer: result.answer,
-      sources: result.sources.map((src) => ({
-        path: src,
-        lines: "Indexed Context",
-        snippet: `Source file referenced from vector search: ${src}`,
-      })),
+      sources: result.sources,
+      commitSha: result.commitSha,
+      ref: result.ref,
     });
   } catch (err: any) {
     console.error("[API] Chat route error:", err);
