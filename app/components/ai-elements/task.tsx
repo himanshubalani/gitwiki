@@ -1,6 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { CheckCircle2, Circle, Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Circle, Loader2 } from "lucide-react";
 
 export type TaskStatus = "pending" | "running" | "completed" | "error";
 
@@ -32,6 +32,9 @@ export function TaskProgress({ tasks, className }: TaskProgressProps) {
             )}
             {task.status === "pending" && (
               <Circle className="w-3.5 h-3.5 text-secondaryText" />
+            )}
+            {task.status === "error" && (
+              <AlertCircle className="w-3.5 h-3.5 text-error" />
             )}
           </div>
           <div className="flex-1 min-w-0">

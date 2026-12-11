@@ -23,8 +23,8 @@ export function PromptInput({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
-      if (e.nativeEvent.isComposing || e.repeat) return;
       e.preventDefault();
+      if (e.nativeEvent.isComposing || e.repeat || disabled) return;
       submitCurrent();
     }
   };
