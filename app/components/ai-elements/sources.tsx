@@ -1,6 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { FileCode, ChevronRight, ExternalLink } from "lucide-react";
+import { FileCode, ExternalLink, AlertTriangle, Copy, Check } from "lucide-react";
 
 export interface SourceItem {
   path: string;
@@ -16,69 +16,165 @@ export interface SourceItem {
 
 interface SourcesProps {
   sources: SourceItem[];
+  activeSource?: SourceItem | null;
   onSelectSource?: (source: SourceItem) => void;
+  commitSha?: string;
+  repo?: string;
+  answerText?: string;
   className?: string;
 }
 
-export function Sources({ sources, onSelectSource, className }: SourcesProps) {
+interface GroupedFile {
+  path: string;
+  items: { source: SourceItem; citationIndex: number }[];
+  maxScore: number;
+}
+
+export function Sources({
+  sources,
+  activeSource,
+  onSelectSource,
+  commitSha,
+  repo,
+  answerText,
+  className,
+}: SourcesProps) {
+  const [copied, setCopied] = React.useState(false);
+
   if (!sources || sources.length === 0) return null;
 
+  const groupedMap = new Map<string, GroupedFile>();
+  sources.forEach((src, idx) => {
+    const existing = groupedMap.get(src.path);
+    const score = typeof src.score === "number" ? src.score : 0;
+    if (existing) {
+      existing.items.push({ source: src, citationIndex: idx + 1 });
+      existing.maxScore = Math.max(existing.maxScore, score);
+    } else {
+      groupedMap.set(src.path, {
+        path: src.path,
+        items: [{ source: src, citationIndex: idx + 1 }],
+        maxScore: score,
+      });
+    }
+  });
+
+  const groupedFiles = Array.from(groupedMap.values());
+  const topScore = Math.max(
+    ...sources.map((s) => (typeof s.score === "number" ? s.score : 1))
+  );
+  const isLowConfidence = topScore < 0.5;
+
+  const resolvedCommit = commitSha || sources[0]?.commitSha;
+  const commitUrl =
+    repo && resolvedCommit
+      ? `https://github.com/${repo}/commit/${resolvedCommit}`
+      : undefined;
+
+  const handleCopy = () => {
+    if (!answerText) return;
+    navigator.clipboard.writeText(answerText);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   return (
-    <div className={cn("mt-4 pt-3 border-t border-border/60", className)}>
-      <div className="text-[11px] font-mono uppercase tracking-wider text-secondaryText mb-2 flex items-center justify-between">
-        <span>Sources ({sources.length})</span>
-        <span>Vector Match k=5</span>
-      </div>
+    <div className={cn("pt-2 space-y-2.5", className)}>
+      {isLowConfidence && (
+        <div className="flex items-center gap-2 text-[12.5px] text-[var(--stale)]">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            Low retrieval confidence — verify claims against the linked files.
+          </span>
+        </div>
+      )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-        {sources.map((src, i) => (
+      {/* Grouped File Chips */}
+      <div className="flex flex-wrap gap-2">
+        {groupedFiles.map((group) => (
           <div
-            key={`${src.path}-${src.lines}-${i}`}
-            onClick={() => onSelectSource?.(src)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onSelectSource?.(src);
-              }
-            }}
-            className="flex items-center justify-between p-2 rounded-md bg-elevated hover:bg-primary-subtle/50 border border-border hover:border-primary/50 text-left transition-colors group cursor-pointer"
+            key={group.path}
+            className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] text-[12.5px]"
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <FileCode className="w-3.5 h-3.5 text-primary shrink-0" />
-              <div className="truncate">
-                <p className="text-xs font-mono font-medium text-foreground truncate">
-                  {src.path}
-                </p>
-                <p className="text-[10px] font-mono text-secondaryText flex items-center gap-1.5">
-                  <span>{src.lines}</span>
-                  {typeof src.score === "number" && (
-                    <span className="text-primary/80">
-                      · {Math.round(src.score * 100)}%
-                    </span>
-                  )}
-                </p>
-              </div>
-            </div>
+            <FileCode className="w-3.5 h-3.5 text-[var(--text-tertiary)] shrink-0" />
+            <span className="font-mono text-[12px] text-[var(--text-primary)] truncate max-w-[220px]">
+              {group.path}
+            </span>
 
-            <div className="flex items-center gap-1 shrink-0 ml-2">
-              {src.url && (
-                <a
-                  href={src.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  title="Open exact lines on GitHub"
-                  className="p-1 rounded hover:bg-card text-secondaryText hover:text-primary transition-colors"
-                >
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
-              <ChevronRight className="w-3 h-3 text-secondaryText group-hover:text-primary" />
+            <div className="flex items-center gap-1">
+              {group.items.map(({ source, citationIndex }) => {
+                const isSelected =
+                  activeSource?.path === source.path &&
+                  activeSource?.lines === source.lines;
+                const scorePct =
+                  typeof source.score === "number"
+                    ? `${Math.round(source.score * 100)}% match`
+                    : "Matched chunk";
+
+                return (
+                  <button
+                    key={`${source.path}-${source.lines}-${citationIndex}`}
+                    type="button"
+                    onClick={() => onSelectSource?.(source)}
+                    title={`${scorePct} · Click to inspect`}
+                    className={cn(
+                      "inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[11px] border transition-colors cursor-pointer",
+                      isSelected
+                        ? "border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent)] font-medium"
+                        : "border-[var(--border)] bg-[var(--surface-base)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    )}
+                  >
+                    <span>{source.lines}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         ))}
+      </div>
+
+      {/* Quiet Provenance Footer */}
+      <div className="flex items-center justify-between pt-1 text-[12.5px] text-[var(--text-tertiary)]">
+        <div className="flex items-center gap-2">
+          <span>
+            {sources.length} {sources.length === 1 ? "source" : "sources"}
+          </span>
+          {resolvedCommit && (
+            <>
+              <span>·</span>
+              {commitUrl ? (
+                <a
+                  href={commitUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-mono text-[12px] hover:text-[var(--text-primary)] transition-colors"
+                >
+                  <span>@{resolvedCommit.slice(0, 7)}</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              ) : (
+                <span className="font-mono text-[12px]">
+                  @{resolvedCommit.slice(0, 7)}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+
+        {answerText && (
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] transition-colors"
+          >
+            {copied ? (
+              <Check className="w-3.5 h-3.5 text-[var(--accent)]" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </button>
+        )}
       </div>
     </div>
   );

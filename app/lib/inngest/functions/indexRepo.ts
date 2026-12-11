@@ -1,6 +1,7 @@
+import type { Document } from "@langchain/core/documents";
 import { inngest } from "../client";
-import { fetchRepoFiles } from "@/lib/services/github";
-import { chunkFiles } from "@/lib/services/chunker";
+import { fetchRepoFiles, type RepoFile } from "@/lib/services/github";
+import { chunkFiles, type ChunkMetadata } from "@/lib/services/chunker";
 import { saveChunks } from "@/lib/services/vectorStore";
 
 export const indexRepo = inngest.createFunction(
@@ -34,10 +35,14 @@ export const indexRepo = inngest.createFunction(
     });
 
     const documents = await step.run("chunk-files", async () => {
-      const chunkedDocs = await chunkFiles(fetched.files, repoKey, {
-        commitSha: fetched.commitSha,
-        ref: fetched.ref,
-      });
+      const chunkedDocs = await chunkFiles(
+        (fetched.files ?? []) as RepoFile[],
+        repoKey,
+        {
+          commitSha: fetched.commitSha ?? "",
+          ref: fetched.ref ?? "",
+        }
+      );
       console.log("[Inngest] Chunking complete:", {
         repoKey,
         commitSha: fetched.commitSha,
@@ -47,7 +52,10 @@ export const indexRepo = inngest.createFunction(
     });
 
     const saveResult = await step.run("save-to-pinecone", async () => {
-      const result = await saveChunks(repoKey, documents);
+      const result = await saveChunks(
+        repoKey,
+        documents as Document<Partial<ChunkMetadata>>[]
+      );
       console.log("[Inngest] Pinecone save complete:", {
         repoKey,
         saved: result.saved,
@@ -60,7 +68,7 @@ export const indexRepo = inngest.createFunction(
       repo: repoKey,
       ref: fetched.ref,
       commitSha: fetched.commitSha,
-      fileCount: fetched.files.length,
+      fileCount: fetched.files?.length ?? 0,
       chunkCount: documents.length,
       saved: saveResult.saved,
     };

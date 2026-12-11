@@ -71,30 +71,8 @@ export async function askQuestion(
     };
   }
 
-  const context = docs
-    .map((doc) => {
-      const path = doc.metadata.path || "unknown";
-      const lines = formatLinesLabel(
-        doc.metadata.startLine,
-        doc.metadata.endLine
-      );
-      return `File: ${path} (${lines})\n${doc.pageContent}`;
-    })
-    .join("\n\n---\n\n");
-
-  const llm = new ChatOpenAI({ model: "gpt-5.6-luna" });
-  const response = await llm.invoke(
-    `You are a concise technical assistant answering questions about the "${repo}" codebase.
-Answer strictly using the repository context below. Reference exact file paths and line ranges when relevant. If the context does not contain the answer, say so clearly.
-
-${context}
-
-Question: ${question}`
-  );
-
-  const answer = toText(response.content);
-
   const seen = new Set<string>();
+  const uniqueDocs: SearchDocument[] = [];
   const sources: RagSource[] = [];
 
   for (const doc of docs) {
@@ -105,6 +83,7 @@ Question: ${question}`
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
+    uniqueDocs.push(doc);
     sources.push({
       path,
       lines: formatLinesLabel(doc.metadata.startLine, doc.metadata.endLine),
@@ -118,10 +97,33 @@ Question: ${question}`
     });
   }
 
+  const context = uniqueDocs
+    .map((doc) => {
+      const path = doc.metadata.path || "unknown";
+      const lines = formatLinesLabel(
+        doc.metadata.startLine,
+        doc.metadata.endLine
+      );
+      return `File: ${path} (${lines})\n${doc.pageContent}`;
+    })
+    .join("\n\n---\n\n");
+
+  const llm = new ChatOpenAI({ model: "gpt-5.6-luna" });
+  const response = await llm.invoke(
+    `You are a concise technical assistant answering questions about the "${repo}" codebase.
+Answer strictly using the repository context below. Cite sources inline using [path:lines] (for example [app/api/chat/route.ts:L12–L38]). If the context does not contain the answer, say so clearly.
+
+${context}
+
+Question: ${question}`
+  );
+
+  const answer = toText(response.content);
+
   return {
     answer,
     sources,
-    commitSha: docs[0]?.metadata.commitSha,
-    ref: docs[0]?.metadata.ref,
+    commitSha: uniqueDocs[0]?.metadata.commitSha,
+    ref: uniqueDocs[0]?.metadata.ref,
   };
 }

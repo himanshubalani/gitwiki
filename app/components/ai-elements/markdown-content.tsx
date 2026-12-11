@@ -1,14 +1,94 @@
 import * as React from "react";
 import ReactMarkdown from "react-markdown";
 import { CodeBlock } from "./code-block";
+import type { SourceItem } from "./sources";
 
 interface MarkdownContentProps {
   content: string;
+  sources?: SourceItem[];
+  onSelectSource?: (source: SourceItem) => void;
+  onSelectCitation?: (index: number) => void;
 }
 
-export function MarkdownContent({ content }: MarkdownContentProps) {
+function renderWithCitations(
+  node: React.ReactNode,
+  sources?: SourceItem[],
+  onSelectSource?: (source: SourceItem) => void,
+  onSelectCitation?: (index: number) => void
+): React.ReactNode {
+  if (!sources?.length && !onSelectCitation) return node;
+
+  return React.Children.map(node, (child) => {
+    if (typeof child !== "string") return child;
+
+    // Matches [path/to/file.ts:L12–L38] or [path/to/file.ts:L12-L38]
+    const parts = child.split(/(\[[^\]\s]+:L\d+(?:[–-]L?\d+)?\]|\[\d+\])/g);
+
+    return parts.map((part, i) => {
+      const match = /^\[([^\]\s]+):(L\d+(?:[–-]L?\d+)?)\]$/.exec(part);
+      if (!match) {
+        const citationMatch = /^\[(\d+)\]$/.exec(part);
+        if (citationMatch && onSelectCitation) {
+          const num = Number(citationMatch[1]);
+          return (
+            <button
+              key={i}
+              type="button"
+              onClick={() => onSelectCitation(num - 1)}
+              className="inline-flex items-center justify-center align-baseline mx-0.5 px-1.5 py-0 rounded bg-(--surface-raised) hover:bg-(--accent-subtle) border border-(--border) hover:border-[var(--accent)] font-mono text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+              title={`View source ${num}`}
+            >
+              {num}
+            </button>
+          );
+        }
+        return part;
+      }
+
+      const [, citedPath, citedLines] = match;
+      const basename = citedPath.split("/").pop() || citedPath;
+
+      const matchedSource =
+        sources?.find(
+          (s) =>
+            s.path === citedPath &&
+            s.lines.replace("-", "–") === citedLines.replace("-", "–")
+        ) || sources?.find((s) => s.path === citedPath);
+
+      if (!matchedSource || !onSelectSource) {
+        return (
+          <code
+            key={i}
+            className="px-1.5 py-0.5 rounded bg-[var(--surface-raised)] font-mono text-[12px]"
+          >
+            {basename}:{citedLines}
+          </code>
+        );
+      }
+
+      return (
+        <button
+          key={i}
+          type="button"
+          onClick={() => onSelectSource(matchedSource)}
+          title={`${citedPath} (${citedLines}) · Click to inspect`}
+          className="inline-flex items-center align-baseline mx-0.5 px-1.5 py-0 rounded bg-[var(--surface-raised)] hover:bg-[var(--accent-subtle)] border border-[var(--border)] hover:border-[var(--accent)] font-mono text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+        >
+          {basename}:{citedLines}
+        </button>
+      );
+    });
+  });
+}
+
+export function MarkdownContent({
+  content,
+  sources,
+  onSelectSource,
+  onSelectCitation,
+}: MarkdownContentProps) {
   return (
-    <div className="space-y-2.5 text-sm leading-relaxed text-foreground">
+    <div className="prose-answer space-y-3 text-[15.5px] leading-[1.68] text-[var(--text-primary)]">
       <ReactMarkdown
         components={{
           pre({ children }) {
@@ -24,19 +104,40 @@ export function MarkdownContent({ content }: MarkdownContentProps) {
             }
 
             return (
-              <code className="px-1.5 py-0.5 rounded bg-elevated border border-border font-mono text-[12px] text-primary">
+              <code className="px-1.5 py-0.5 rounded bg-[var(--surface-raised)] border border-[var(--border-soft)] font-mono text-[13px] text-[var(--text-primary)]">
                 {children}
               </code>
             );
           },
           ul({ children }) {
-            return <ul className="list-disc pl-5 space-y-1">{children}</ul>;
+            return <ul className="list-disc pl-5 space-y-1.5">{children}</ul>;
           },
           ol({ children }) {
-            return <ol className="list-decimal pl-5 space-y-1">{children}</ol>;
+            return <ol className="list-decimal pl-5 space-y-1.5">{children}</ol>;
+          },
+          li({ children }) {
+            return <li>{renderWithCitations(children, sources, onSelectSource, onSelectCitation)}</li>;
           },
           p({ children }) {
-            return <p className="leading-relaxed">{children}</p>;
+            return (
+              <p className="leading-[1.68]">
+                {renderWithCitations(children, sources, onSelectSource, onSelectCitation)}
+              </p>
+            );
+          },
+          h1({ children }) {
+            return (
+              <h2 className="text-lg font-semibold tracking-tight pt-2">
+                {children}
+              </h2>
+            );
+          },
+          h2({ children }) {
+            return (
+              <h3 className="text-base font-semibold tracking-tight pt-1.5">
+                {children}
+              </h3>
+            );
           },
           a({ href, children }) {
             return (
@@ -44,7 +145,7 @@ export function MarkdownContent({ content }: MarkdownContentProps) {
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-primary underline underline-offset-2 hover:opacity-80"
+                className="text-[var(--accent)] underline underline-offset-2 hover:opacity-80"
               >
                 {children}
               </a>

@@ -30,24 +30,24 @@ export function PromptInput({
   };
 
   return (
-    <div className="relative rounded-lg border border-border bg-card p-2 focus-within:ring-2 focus-within:ring-primary/40 transition-all">
+    <div className="relative rounded-xl border border-[var(--border)] bg-[var(--surface-input)] p-3 shadow-xs focus-within:border-(--border-strong) focus-within:ring-2 focus-within:ring-[var(--accent)]/15 transition-all">
       <textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder={placeholder || "Ask your codebase a technical question..."}
+        placeholder={placeholder || "Ask a question about this repository..."}
         rows={2}
-        className="w-full resize-none bg-transparent text-sm font-sans text-foreground placeholder:text-secondaryText focus:outline-none"
+        className="w-full resize-none bg-transparent text-[15px] font-sans text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
       />
-      <div className="flex items-center justify-between pt-1 border-t border-border/50 font-mono text-[11px] text-secondaryText">
-        <span>Shift + Enter for newline</span>
+      <div className="flex items-center justify-between pt-2 text-[12px] text-[var(--text-muted)]">
+        <span>Shift + Enter for new line</span>
         <button
           type="button"
           onClick={submitCurrent}
           disabled={disabled || !value.trim()}
-          className="flex items-center gap-1 rounded bg-primary px-3 py-1 text-primary-foreground font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--accent-foreground)] disabled:opacity-40 hover:opacity-90 transition-opacity cursor-pointer"
         >
-          <span>INQUIRE</span>
+          <span>Ask</span>
           <ArrowUp className="w-3.5 h-3.5" />
         </button>
       </div>

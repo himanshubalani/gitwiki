@@ -3,56 +3,100 @@
 
 @layer base {
   :root {
-    --background: 40 20% 99%;
-    --foreground: 0 0% 10%;
+    --surface-base: #ffffff;
+    --surface-raised: #fafafa;
+    --surface-input: #ffffff;
+
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-tertiary: #64748b;
+    --text-muted: #94a3b8;
+
+    --border-soft: #f1f5f9;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+
+    --accent: #047857;
+    --accent-subtle: #ecfdf5;
+    --accent-foreground: #ffffff;
+    --stale: #b45309;
+    --stale-subtle: #fffbeb;
+    --error: #b91c1c;
+    --error-subtle: #fef2f2;
+
+    /* Compatibility mappings for existing shadcn/ui primitives */
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 0 0% 10%;
+    --card-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 10%;
-    --surface-elevated: 45 14% 95%;
-    --secondary-text: 35 4% 45%;
-    --primary: 143 54% 33%;
+    --popover-foreground: 222 47% 11%;
+    --surface-elevated: 0 0% 98%;
+    --secondary-text: 215 19% 35%;
+    --primary: 161 94% 24%;
     --primary-foreground: 0 0% 100%;
-    --primary-subtle: 130 35% 93%;
-    --border: 38 10% 85%;
-    --input: 38 10% 85%;
-    --ring: 143 54% 33%;
-    --error: 6 52% 47%;
-    --warning: 37 67% 39%;
+    --primary-subtle: 152 81% 96%;
+    --border-hsl: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 161 94% 24%;
+    --warning: 32 95% 37%;
     --radius: 0.5rem;
   }
 
   .dark {
-    --background: 160 5% 10%;
-    --foreground: 60 5% 94%;
-    --card: 144 6% 13%;
-    --card-foreground: 60 5% 94%;
-    --popover: 144 6% 13%;
-    --popover-foreground: 60 5% 94%;
-    --surface-elevated: 144 6% 16%;
-    --secondary-text: 130 4% 59%;
-    --primary: 140 54% 65%;
-    --primary-foreground: 160 5% 10%;
-    --primary-subtle: 138 22% 19%;
-    --border: 143 4% 24%;
-    --input: 143 4% 24%;
-    --ring: 140 54% 65%;
-    --error: 6 67% 66%;
-    --warning: 40 76% 63%;
+    --surface-base: #0f1211;
+    --surface-raised: #161a18;
+    --surface-input: #141816;
+
+    --text-primary: #f1f5f9;
+    --text-secondary: #cbd5e1;
+    --text-tertiary: #94a3b8;
+    --text-muted: #64748b;
+
+    --border-soft: #1e2421;
+    --border: #272f2b;
+    --border-strong: #37423c;
+
+    --accent: #34d399;
+    --accent-subtle: #064e3b;
+    --accent-foreground: #052e16;
+    --stale: #fbbf24;
+    --stale-subtle: #451a03;
+    --error: #f87171;
+    --error-subtle: #450a0a;
+
+    --background: 160 9% 6%;
+    --foreground: 210 40% 96%;
+    --card: 150 8% 9%;
+    --card-foreground: 210 40% 96%;
+    --popover: 150 8% 9%;
+    --popover-foreground: 210 40% 96%;
+    --surface-elevated: 150 8% 11%;
+    --secondary-text: 215 20% 65%;
+    --primary: 158 64% 52%;
+    --primary-foreground: 156 80% 10%;
+    --primary-subtle: 164 86% 16%;
+    --input: 150 9% 17%;
+    --ring: 158 64% 52%;
+    --warning: 43 96% 56%;
   }
 
   html,
   body {
-    background-color: hsl(var(--background));
-    color: hsl(var(--foreground));
+    background-color: var(--surface-base);
+    color: var(--text-primary);
+    font-size: 15.5px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
   }
 }
 
-* {
-  font-variant-numeric: tabular-nums;
+.prose-answer {
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
-.workbench-panel {
-  border: 1px solid hsl(var(--border));
-  background-color: hsl(var(--card));
+.prose-answer pre {
+  max-width: 100%;
+  overflow-x: auto;
 }

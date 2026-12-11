@@ -8,7 +8,12 @@ interface CodeBlockProps {
   lines?: string;
 }
 
-export function CodeBlock({ code, language = "typescript", filename, lines }: CodeBlockProps) {
+export function CodeBlock({
+  code,
+  language = "typescript",
+  filename,
+  lines,
+}: CodeBlockProps) {
   const [copied, setCopied] = React.useState(false);
 
   const handleCopy = () => {
@@ -18,23 +23,30 @@ export function CodeBlock({ code, language = "typescript", filename, lines }: Co
   };
 
   return (
-    <div className="my-3 rounded-md border border-border bg-[#111312] text-[#E0E0DC] overflow-hidden font-mono text-xs">
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-[#252C28] bg-[#171A19]">
-        <div className="flex items-center gap-2 text-secondaryText">
-          <span className="text-primary font-semibold">{filename || language}</span>
-          {lines && <span>({lines})</span>}
+    <div className="my-3 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] overflow-hidden font-mono text-[12.5px] max-w-full">
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--border-soft)] text-[11.5px] text-[var(--text-tertiary)]">
+        <div className="flex items-center gap-2 truncate">
+          <span className="font-medium text-[var(--text-secondary)]">
+            {filename || language}
+          </span>
+          {lines && <span>{lines}</span>}
         </div>
         <button
+          type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1 hover:text-white transition-colors"
+          className="flex items-center gap-1 hover:text-[var(--text-primary)] transition-colors shrink-0"
           title="Copy snippet"
         >
-          {copied ? <Check className="w-3 h-3 text-primary" /> : <Copy className="w-3 h-3" />}
-          <span className="text-[10px]">{copied ? "COPIED" : "COPY"}</span>
+          {copied ? (
+            <Check className="w-3.5 h-3.5 text-[var(--accent)]" />
+          ) : (
+            <Copy className="w-3.5 h-3.5" />
+          )}
+          <span>{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>
-      <div className="p-3 overflow-x-auto leading-relaxed">
-        <pre>{code}</pre>
+      <div className="p-3 overflow-x-auto leading-relaxed text-[var(--text-primary)]">
+        <pre className="m-0">{code}</pre>
       </div>
     </div>
   );
