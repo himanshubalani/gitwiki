@@ -26,6 +26,14 @@ export interface CommitSummary {
   date: string;
 }
 
+export interface IndexedRepoSummary {
+  repo: string;
+  namespace: string;
+  recordCount: number;
+  commitSha?: string;
+  ref?: string;
+}
+
 interface RepoHeaderProps {
   selectedRepo: string;
   repoInput: string;
@@ -49,6 +57,8 @@ interface RepoHeaderProps {
   onTogglePipeline?: () => void;
   themeDark: boolean;
   onToggleTheme: () => void;
+  indexedRepos?: IndexedRepoSummary[];
+  onSelectIndexedRepo?: (item: IndexedRepoSummary) => void;
 }
 
 export function RepoHeader({
@@ -74,6 +84,8 @@ export function RepoHeader({
   onTogglePipeline,
   themeDark,
   onToggleTheme,
+  indexedRepos = [],
+  onSelectIndexedRepo,
 }: RepoHeaderProps) {
   const [popoverOpen, setPopoverOpen] = React.useState(false);
   const [activeTab, setActiveTab] = React.useState<"branches" | "commits">(
@@ -207,6 +219,39 @@ export function RepoHeader({
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-input)] px-3 py-1.5 font-mono text-[13px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
               />
             </div>
+
+            {/* Already-indexed repos list */}
+            {indexedRepos.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[12px] font-medium text-[var(--text-tertiary)]">
+                  Already indexed ({indexedRepos.length})
+                </div>
+                <div className="max-h-40 overflow-y-auto rounded-lg border border-[var(--border)] divide-y divide-[var(--border-soft)]">
+                  {indexedRepos.map((item) => (
+                    <button
+                      key={item.namespace}
+                      type="button"
+                      onClick={() => {
+                        onSelectIndexedRepo?.(item);
+                        setPopoverOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 text-[12.5px] hover:bg-[var(--surface-raised)] transition-colors cursor-pointer ${
+                        selectedRepo === item.repo
+                          ? "bg-[var(--accent-subtle)] text-[var(--accent)] font-medium"
+                          : "text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <span className="font-mono truncate">{item.repo}</span>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)] shrink-0">
+                        {item.commitSha
+                          ? `@${item.commitSha.slice(0, 7)}`
+                          : `${item.recordCount} chunks`}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Single Ref Chip + Load Branches/Commits */}
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -185,6 +185,10 @@ export async function fetchRepoFiles(
   const octokit = createOctokit(token);
   const { data: repoInfo } = await getRepoInfoOrThrow(octokit, owner, repo);
 
+  if (repoInfo.private) {
+    throw new Error("Only public repositories are supported.");
+  }
+
   const defaultBranch = repoInfo.default_branch;
   const targetRef = ref?.trim() || defaultBranch;
 

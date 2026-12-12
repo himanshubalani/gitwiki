@@ -30,6 +30,7 @@ import {
   RepoHeader,
   BranchSummary,
   CommitSummary,
+  IndexedRepoSummary,
 } from "@/components/repo-header";
 
 interface ChatMessage {
@@ -89,6 +90,24 @@ export default function GitWikiPage() {
     null
   );
   const sendingRef = React.useRef(false);
+
+  // Indexed repos from Pinecone (community cache)
+  const [indexedRepos, setIndexedRepos] = React.useState<IndexedRepoSummary[]>([]);
+
+  const fetchIndexedRepos = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/repos");
+      if (!res.ok) return;
+      const data = await res.json();
+      setIndexedRepos(data.repos || []);
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  React.useEffect(() => {
+    fetchIndexedRepos();
+  }, [fetchIndexedRepos]);
 
   const toggleTheme = () => {
     const next = !themeDark;
@@ -173,6 +192,7 @@ export default function GitWikiPage() {
         setIndexedAtLabel("just now");
         setIsIndexing(false);
         setPipelineOpen(false); // Auto-collapse when done
+        fetchIndexedRepos();
         return;
       }
 
@@ -370,6 +390,15 @@ export default function GitWikiPage() {
         }}
         themeDark={themeDark}
         onToggleTheme={toggleTheme}
+        indexedRepos={indexedRepos}
+        onSelectIndexedRepo={(item) => {
+          setSelectedRepo(item.repo);
+          setRepoInput(item.repo);
+          setActiveCommitSha(item.commitSha ?? null);
+          setIndexedRef(item.ref ?? null);
+          setMessages([]);
+          setActiveSource(null);
+        }}
       />
 
       {/* Main Content Grid: Chat (minmax(0,1fr)) + Optional Source Drawer (420px) */}
@@ -526,6 +555,39 @@ export default function GitWikiPage() {
                     </div>
                   )}
                 </form>
+
+                {/* Quick-pick: already-indexed repos */}
+                {indexedRepos.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[12.5px] text-[var(--text-tertiary)]">
+                      Or explore an already-indexed repository:
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {indexedRepos.slice(0, 4).map((item) => (
+                        <button
+                          key={item.namespace}
+                          type="button"
+                          onClick={() => {
+                            setSelectedRepo(item.repo);
+                            setRepoInput(item.repo);
+                            setActiveCommitSha(item.commitSha ?? null);
+                            setIndexedRef(item.ref ?? null);
+                            setMessages([]);
+                            setActiveSource(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] hover:border-[var(--border-strong)] font-mono text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                        >
+                          <span>{item.repo}</span>
+                          {item.commitSha && (
+                            <span className="text-[var(--text-muted)]">
+                              @{item.commitSha.slice(0, 7)}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           ) : !hasConversation ? (
