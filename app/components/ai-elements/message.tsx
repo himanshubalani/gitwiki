@@ -27,7 +27,7 @@ export function Message({
 
   return (
     <div
-      className={cn("w-full max-w-[72ch] space-y-3 text-[var(--text-primary)]", className)}
+      className={cn("w-full max-w-[100ch] space-y-3 text-(--text-primary)", className)}
       {...props}
     >
       {children}

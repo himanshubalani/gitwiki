@@ -12,34 +12,56 @@ export async function GET(req: Request) {
     const eventId = searchParams.get("eventId");
     const repoInput = searchParams.get("repo");
 
-    // 1. Check local Inngest Dev Server if eventId is provided
-    if (eventId && process.env.INNGEST_DEV === "1") {
-      try {
-        const inngestRes = await fetch(
-          `http://127.0.0.1:8288/v1/events/${eventId}/runs`,
-          { cache: "no-store" }
-        );
-        if (inngestRes.ok) {
-          const payload = await inngestRes.json();
-          const run = payload?.data?.[0];
-          if (run) {
-            return NextResponse.json({
-              status: run.status, // "Running" | "Completed" | "Failed" | "Cancelled"
-              output: run.output ?? null,
-              source: "inngest",
-            });
+    // 1. Check Inngest Run Status (Dev Server or Inngest Cloud)
+    if (eventId) {
+      const isDev = process.env.INNGEST_DEV === "1";
+      const baseUrl = isDev
+        ? "http://127.0.0.1:8288"
+        : process.env.INNGEST_BASE_URL || "https://api.inngest.com";
+
+      // Production requires a Signing Key or API Key in the Authorization header
+      const authToken =
+        process.env.INNGEST_API_KEY || process.env.INNGEST_SIGNING_KEY;
+
+      if (isDev || authToken) {
+        try {
+          const headers: Record<string, string> = {};
+          if (!isDev && authToken) {
+            headers["Authorization"] = `Bearer ${authToken}`;
           }
+
+          const inngestRes = await fetch(
+            `${baseUrl}/v1/events/${eventId}/runs`,
+            {
+              headers,
+              cache: "no-store",
+            }
+          );
+
+          if (inngestRes.ok) {
+            const payload = await inngestRes.json();
+            const run = payload?.data?.[0];
+
+            if (run) {
+              return NextResponse.json({
+                status: run.status, // "Running" | "Completed" | "Failed" | "Cancelled"
+                output: run.output ?? null,
+                source: "inngest",
+              });
+            }
+          }
+        } catch {
+          // Fall through to Pinecone check if Inngest API is unreachable
         }
-      } catch {
-        // Fall through to Pinecone check if Inngest dev API is unreachable
       }
     }
 
-    // 2. Check Pinecone namespace stats
+    // 2. Fallback: Check Pinecone namespace stats
     if (repoInput) {
       const { repoKey } = parseRepo(repoInput);
       const namespace = repoKey.replace("/", "-");
       const indexName = process.env.PINECONE_INDEX || "git-wiki";
+
       const stats = await pc.index({ name: indexName }).describeIndexStats();
       const recordCount = stats.namespaces?.[namespace]?.recordCount ?? 0;
 

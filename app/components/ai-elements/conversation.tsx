@@ -6,7 +6,7 @@ export function Conversation({
   className,
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("flex flex-col h-full w-full overflow-hidden", className)}>
+    <div className={cn("flex flex-col h-full w-full overflow-y-auto", className)}>
       {children}
     </div>
   );
@@ -17,7 +17,7 @@ export function ConversationContent({
   className,
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("flex-1 overflow-y-auto p-4 md:p-6 space-y-6", className)}>
+    <div className={cn("w-full p-4 md:p-6 space-y-6", className)}>
       {children}
     </div>
   );
