@@ -292,15 +292,16 @@ export default function GitWikiPage() {
     const targetRepo = selectedRepo || repoInput.trim();
     if (!targetRepo) return;
 
+    const userId = `user-${crypto.randomUUID()}`;
+    const assistantId = `assistant-${crypto.randomUUID()}`;
+
     sendingRef.current = true;
     setPrompt("");
     setMessages((prev) => [
       ...prev,
-      { id: Date.now().toString(), role: "user", content: textToSend },
+      { id: userId, role: "user", content: textToSend },
     ]);
     setIsAnswering(true);
-
-    const assistantId = (Date.now() + 1).toString();
 
     try {
       const res = await fetch("/api/chat", {
