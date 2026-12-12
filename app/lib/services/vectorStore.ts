@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { OpenAIEmbeddings } from "@langchain/openai";
+import OpenAI from "openai";
 import { Pinecone } from "@pinecone-database/pinecone";
 import type { Document } from "@langchain/core/documents";
 import type { ChunkMetadata } from "./chunker";
 
-const embeddings = new OpenAIEmbeddings({ model: "text-embedding-3-small" });
+const openai = new OpenAI(); // reads OPENAI_API_KEY automatically
 
 const pc = new Pinecone({
   apiKey: process.env.PINECONE_API_KEY!,
@@ -12,6 +12,7 @@ const pc = new Pinecone({
 
 const UPSERT_BATCH_SIZE = 100;
 const DEFAULT_TOP_K = 5;
+const EMBEDDING_MODEL = "text-embedding-3-small";
 
 export interface SearchDocument {
   pageContent: string;
@@ -25,7 +26,7 @@ function repoToNamespace(repo: string): string {
 
 function getIndex(namespace: string) {
   const indexName = process.env.PINECONE_INDEX || "git-wiki";
-  return pc.index({ name: indexName }).namespace(namespace);
+  return pc.index(indexName).namespace(namespace);
 }
 
 function normalizeDocuments(documents: Document<Partial<ChunkMetadata>>[]) {
@@ -82,7 +83,12 @@ export async function saveChunks(
   await clearNamespaceSafely(index, namespace);
 
   const texts = chunks.map((doc) => doc.pageContent);
-  const vectors = await embeddings.embedDocuments(texts);
+
+  const embRes = await openai.embeddings.create({
+    model: EMBEDDING_MODEL,
+    input: texts,
+  });
+  const vectors = embRes.data.map((d) => d.embedding);
 
   const records = chunks.map((doc, i) => ({
     id: buildRecordId(repo, doc.metadata, doc.pageContent),
@@ -137,7 +143,12 @@ export async function search(
 ): Promise<SearchDocument[]> {
   const namespace = repoToNamespace(repo);
   const index = getIndex(namespace);
-  const vector = await embeddings.embedQuery(question);
+
+  const embRes = await openai.embeddings.create({
+    model: EMBEDDING_MODEL,
+    input: question,
+  });
+  const vector = embRes.data[0].embedding;
 
   const response = await index.query({
     vector,

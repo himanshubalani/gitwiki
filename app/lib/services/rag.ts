@@ -1,5 +1,7 @@
-import { ChatOpenAI } from "@langchain/openai";
+import OpenAI from "openai";
 import { search, type SearchDocument } from "./vectorStore";
+
+const openai = new OpenAI(); // reads OPENAI_API_KEY automatically
 
 export interface RagSource {
   path: string;
@@ -13,21 +15,11 @@ export interface RagSource {
   score?: number;
 }
 
-export interface AskQuestionResult {
-  answer: string;
+interface PreparedRagContext {
+  context: string;
   sources: RagSource[];
   commitSha?: string;
   ref?: string;
-}
-
-function toText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => (typeof part === "string" ? part : part?.text ?? ""))
-      .join("");
-  }
-  return String(content ?? "");
 }
 
 function formatLinesLabel(startLine?: number, endLine?: number): string {
@@ -55,22 +47,11 @@ function buildGithubBlobUrl(
   return base;
 }
 
-export async function askQuestion(
+export function prepareRagContext(
   repo: string,
-  question: string,
-  topK = 5
-): Promise<AskQuestionResult> {
-  console.log("[RAG] Searching repo vector store:", { repo, question, topK });
-  const docs = await search(repo, question, topK);
-
-  if (!docs.length) {
-    return {
-      answer:
-        "No indexed content was found for this repo. Index it first, then try again.",
-      sources: [],
-    };
-  }
-
+  _question: string,
+  docs: SearchDocument[]
+): PreparedRagContext {
   const seen = new Set<string>();
   const uniqueDocs: SearchDocument[] = [];
   const sources: RagSource[] = [];
@@ -100,30 +81,70 @@ export async function askQuestion(
   const context = uniqueDocs
     .map((doc) => {
       const path = doc.metadata.path || "unknown";
-      const lines = formatLinesLabel(
-        doc.metadata.startLine,
-        doc.metadata.endLine
-      );
+      const lines = formatLinesLabel(doc.metadata.startLine, doc.metadata.endLine);
       return `File: ${path} (${lines})\n${doc.pageContent}`;
     })
     .join("\n\n---\n\n");
 
-  const llm = new ChatOpenAI({ model: "gpt-5.6-luna" });
-  const response = await llm.invoke(
-    `You are a concise technical assistant answering questions about the "${repo}" codebase.
-Answer strictly using the repository context below. Cite sources inline using [path:lines] (for example [app/api/chat/route.ts:L12–L38]). If the context does not contain the answer, say so clearly.
-
-${context}
-
-Question: ${question}`
-  );
-
-  const answer = toText(response.content);
-
   return {
-    answer,
+    context,
     sources,
     commitSha: uniqueDocs[0]?.metadata.commitSha,
     ref: uniqueDocs[0]?.metadata.ref,
+  };
+}
+
+// ── Streaming (used by /api/chat) ─────────────────────────────────────────────
+
+export interface StreamQuestionResult {
+  empty: true;
+  sources: RagSource[];
+  commitSha: undefined;
+  ref: undefined;
+  stream: null;
+}
+
+export interface StreamQuestionResultFull {
+  empty: false;
+  sources: RagSource[];
+  commitSha: string | undefined;
+  ref: string | undefined;
+  stream: AsyncIterable<OpenAI.Responses.ResponseStreamEvent>;
+}
+
+export async function streamQuestion(
+  repo: string,
+  question: string,
+  topK = 5
+): Promise<StreamQuestionResult | StreamQuestionResultFull> {
+  console.log("[RAG] Searching repo vector store:", { repo, question, topK });
+  const docs = await search(repo, question, topK);
+
+  if (!docs.length) {
+    return {
+      empty: true,
+      sources: [],
+      commitSha: undefined,
+      ref: undefined,
+      stream: null,
+    };
+  }
+
+  const prepared = prepareRagContext(repo, question, docs);
+
+  const stream = await openai.responses.create({
+    model: "gpt-5.6-luna",
+    max_output_tokens: 2048,
+    instructions: `You are a concise technical assistant answering questions about the "${repo}" codebase. Answer strictly using the provided repository context. Cite sources inline using [path:lines] (for example [app/api/chat/route.ts:L12–L38]). If the context does not contain the answer, say so clearly.`,
+    input: `${prepared.context}\n\nQuestion: ${question}`,
+    stream: true,
+  });
+
+  return {
+    empty: false,
+    sources: prepared.sources,
+    commitSha: prepared.commitSha,
+    ref: prepared.ref,
+    stream,
   };
 }

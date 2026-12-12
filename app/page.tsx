@@ -300,6 +300,8 @@ export default function GitWikiPage() {
     ]);
     setIsAnswering(true);
 
+    const assistantId = (Date.now() + 1).toString();
+
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -307,34 +309,115 @@ export default function GitWikiPage() {
         body: JSON.stringify({ repo: targetRepo, question: textToSend }),
       });
 
-      const data = await res.json();
       if (!res.ok) {
+        const data = await res.json();
         throw new Error(data.error || "Failed to retrieve response");
       }
 
-      if (data.repo && !selectedRepo) setSelectedRepo(data.repo);
-      if (data.commitSha) setActiveCommitSha(data.commitSha);
+      const contentType = res.headers.get("Content-Type") ?? "";
 
+      // ── Non-streaming (empty-index) JSON response ─────────────────────────
+      if (contentType.includes("application/json")) {
+        const data = await res.json();
+        if (data.repo && !selectedRepo) setSelectedRepo(data.repo);
+        if (data.commitSha) setActiveCommitSha(data.commitSha);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: assistantId,
+            role: "assistant",
+            content: data.answer || "No response generated.",
+            sources: data.sources || [],
+            commitSha: data.commitSha,
+          },
+        ]);
+        return;
+      }
+
+      // ── Streaming NDJSON response ─────────────────────────────────────────
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let answer = "";
+      let metaReceived = false;
+
+      // Seed the assistant message so it appears immediately
       setMessages((prev) => [
         ...prev,
-        {
-          id: (Date.now() + 1).toString(),
-          role: "assistant",
-          content: data.answer || "No response generated.",
-          sources: data.sources || [],
-          commitSha: data.commitSha,
-        },
+        { id: assistantId, role: "assistant", content: "", sources: [] },
       ]);
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          let event: Record<string, unknown>;
+          try {
+            event = JSON.parse(line);
+          } catch {
+            continue;
+          }
+
+          if (event.type === "meta") {
+            metaReceived = true;
+            if (event.repo && !selectedRepo) setSelectedRepo(event.repo as string);
+            if (event.commitSha) setActiveCommitSha(event.commitSha as string);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? {
+                      ...m,
+                      sources: (event.sources as typeof m.sources) || [],
+                      commitSha: (event.commitSha as string) ?? undefined,
+                    }
+                  : m
+              )
+            );
+          } else if (event.type === "delta") {
+            answer += event.text as string;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, content: answer } : m
+              )
+            );
+          } else if (event.type === "error") {
+            throw new Error((event.error as string) || "Stream error");
+          }
+        }
+      }
+
+      if (!metaReceived && !answer) {
+        throw new Error("Empty response from server.");
+      }
     } catch (err: any) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: (Date.now() + 1).toString(),
-          role: "assistant",
-          content: `Could not answer that: ${err.message}. Ensure the repository has been indexed.`,
-          sources: [],
-        },
-      ]);
+      setMessages((prev) => {
+        const existing = prev.find((m) => m.id === assistantId);
+        if (existing) {
+          return prev.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  content: m.content || `Could not answer that: ${err.message}. Ensure the repository has been indexed.`,
+                }
+              : m
+          );
+        }
+        return [
+          ...prev,
+          {
+            id: assistantId,
+            role: "assistant",
+            content: `Could not answer that: ${err.message}. Ensure the repository has been indexed.`,
+            sources: [],
+          },
+        ];
+      });
     } finally {
       sendingRef.current = false;
       setIsAnswering(false);
